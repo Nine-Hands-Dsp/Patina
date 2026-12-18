@@ -4,3 +4,4 @@ tools/__pycache__/
 tools/mock3.html
 *.pyc
 .DS_Store
+docs/*.pdf
