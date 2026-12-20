@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 
-project(Patina VERSION 1.0.1 LANGUAGES C CXX)
+project(Patina VERSION 1.0.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -31,7 +31,7 @@ set_target_properties(PatinaAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 juce_add_plugin(Patina
   VERSION                    ${PROJECT_VERSION}
-  COMPANY_NAME               "NINE HANDS | DSP"
+  COMPANY_NAME               "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE   Wiga
   PLUGIN_CODE                Ptna
   FORMATS                    VST3
