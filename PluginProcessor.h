@@ -12,6 +12,7 @@ constexpr int heightDefault = 650, height75 = 813, height100 = 1083, heightMax =
 struct FactoryPreset { const char* name; const char* category; const char* values; };
 
 class PatinaProcessor : public juce::AudioProcessor,
+                        private juce::AudioProcessorListener,
                         private juce::Timer
 {
 public:
@@ -54,20 +55,36 @@ public:
     static int specIndex (const juce::String& id);
     static juce::String valueText (int i, float plain);
 
-    // ----- presets
+    // ----- presets (usine + utilisateur en nombre illimite, preset de demarrage)
     static const std::vector<FactoryPreset>& factoryPresets();
-    juce::String presetName;
-    std::atomic<int> presetCounter { 0 };
-    void applyValues (const juce::String& values, const juce::String& name);
-    static juce::File userPresetFile();
-    juce::String userPresetName (int slot) const;
-    bool loadUserPreset (int slot);
-    void saveUserPreset (int slot, const juce::String& name);
+    juce::String presetName;                       // nom du dernier preset charge
+    std::atomic<bool> presetDirty { false };       // reglages modifies depuis (affiche « * »)
+    std::atomic<int> presetCounter { 0 };          // +1 a chaque chargement (preset, etat, annuler) : pas de ligne d'etat
+    void applyValues (const juce::String& values, const juce::String& name, bool resetOthers = true);
     juce::String currentValuesString() const;
+    struct UserPreset { juce::String name, values; };
+    static juce::File userPresetFile();
+    static juce::File startupPresetFile();
+    const std::vector<UserPreset>& userPresets (bool reload = false);
+    bool loadUserPreset (const juce::String& name);
+    void saveUserPreset (const juce::String& name);
+    void deleteUserPreset (const juce::String& name);
+    bool isUserPreset (const juce::String& name) const;
+    void setStartupPreset();                       // reglages actuels = ouverture des nouvelles instances
+    void clearStartupPreset();
+    bool hasStartupPreset() const { return startupPresetFile().existsAsFile(); }
+
+    // ----- annuler / retablir (reglages faits a la souris, au clavier, presets ; pas l'automation de l'hote)
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
+    bool undo();
+    bool redo();
+    void pushUndo();
 
     // ----- MIDI Learn (aucun CC par defaut)
     static constexpr int maxControls = 64;
     std::atomic<int> ccMap[maxControls];
+    std::atomic<int> ccLo[maxControls], ccHi[maxControls];   // course reellement envoyee par la pedale (apprise)
     std::atomic<int> learnTarget { -1 }, lastLearned { -1 };
     void resetMidiMap();
     std::atomic<int> uiSizeIdx { -1 };
@@ -76,10 +93,20 @@ public:
     void setParam (const juce::String& id, float plain);
     patina::Engine::Vis& vis() { return engine.vis; }
 
+    juce::AudioParameterBool* bypassParam = nullptr;
+    juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
+
 private:
     void timerCallback() override;
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (juce::AudioProcessor*, const juce::AudioProcessorListener::ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override;
+    std::vector<juce::String> undoStack, redoStack;
+    bool suppressUndo = false;
+    int lastUndoIndex = -1; double lastUndoMs = 0.0;
+    std::vector<UserPreset> userCache; bool userCacheValid = false;
     std::atomic<float>* pv[maxControls] {};
-    std::atomic<float>* pMidiChan = nullptr, *pMomentary = nullptr;
+    std::atomic<float>* pMidiChan = nullptr, *pMomentary = nullptr, *pBypass = nullptr;
 
     patina::Engine engine;
     int currentProgram = 0;

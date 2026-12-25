@@ -62,7 +62,7 @@ PatinaEditor::PatinaEditor (PatinaProcessor& p)
     menuLnf.f = { regularFace, mediumFace, boldFace };
     glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
 
-    // potards : calques (lumiere en haut a gauche a 45 deg) ; tout tourne ensemble avec flou de mouvement
+    // potards : calques (lumiere en haut a gauche a 45 deg) ; tout tourne ensemble, net
     nh::Knob::Layers small, big;
     small.shadow    = png (BinaryData::knob_small_shadow_png, BinaryData::knob_small_shadow_pngSize);
     small.cap       = png (BinaryData::knob_small_cap_png, BinaryData::knob_small_cap_pngSize);
@@ -74,6 +74,7 @@ PatinaEditor::PatinaEditor (PatinaProcessor& p)
     big.highlight   = png (BinaryData::knob_big_highlight_png, BinaryData::knob_big_highlight_pngSize);
     nh::Knob::Style ks;
     ks.shadowOffset = { 0.06f, 0.06f };
+    ks.blurMax = 0.0f;                   // plus de flou de mouvement sur les potards
     for (const auto& kn : layout::knobs)
     {
         auto* prm = proc.apvts.getParameter (kn.id);
@@ -156,6 +157,7 @@ void PatinaEditor::forceRenderScale (float sc) { forcedScale = sc; rebuildCaches
 
 void PatinaEditor::askRepaint (Rectangle<float> u)
 {
+    if (u.isEmpty()) return;
     if (repaintAskedMs <= 0.0) repaintAskedMs = Time::getMillisecondCounterHiRes();
     repaint (u.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer().expanded (2));
 }
@@ -271,13 +273,39 @@ void PatinaEditor::showChoiceMenu (const String& id, int count, Point<float> whe
 
 String PatinaEditor::presetLine() const
 {
-    return proc.presetName.isNotEmpty() ? proc.presetName : String ("Edited");
+    const auto n = proc.presetName.isNotEmpty() ? proc.presetName : String ("Untitled");
+    return proc.presetDirty.load() ? n + " *" : n;
 }
 
 void PatinaEditor::flash (const String& t, double seconds)
 {
     statusText = t;
     statusUntil = Time::getMillisecondCounterHiRes() + seconds * 1000.0;
+}
+
+//==============================================================================
+// zone (unites) a redessiner quand le reglage i change ; vide = toute la fenetre
+Rectangle<float> PatinaEditor::areaFor (int i) const
+{
+    using namespace layout;
+    const String id (PatinaProcessor::spec (i).id);
+    auto circle = [] (float x, float y, float r) { return Rectangle<float> (2 * r, 2 * r).withCentre ({ x, y }); };
+    for (const auto& kn : layout::knobs) if (id == kn.id) return circle (kn.x, kn.y, kn.r + 12.0f);
+    for (const auto& bk : layout::big) if (id == bk.id) return circle (bk.x, bk.y, bigArcR + 12.0f);
+    for (const auto& b : buttons) if (id == b.id) return circle (b.x, b.y, b.r + 8.0f);
+    for (const auto& se : selectors) if (id == se.id) return Rectangle<float> (se.x - se.w * 0.5f, se.y, se.w, se.h).expanded (4.0f);
+    for (const auto& h : hsliders) if (id == h.id) return Rectangle<float> (h.x0, h.y0, h.x1 - h.x0, h.y1 - h.y0).expanded (8.0f, 6.0f);
+    for (const auto& vs : vsliders)
+    {
+        String lo, hi; vIds (vs.id, lo, hi);
+        if (id == lo || id == hi || (vs.cut && id == "digCut"))
+            return Rectangle<float> (vs.x - 18.0f, vs.y0 - 10.0f, 36.0f, (vs.cut ? vs.cutY + 10.0f : vs.y1 + 10.0f) - vs.y0 + 10.0f);
+    }
+    for (const auto& f : flux) if (id == f.id) return Rectangle<float> (f.x0 - 6.0f, f.y - 9.0f, f.x1 - f.x0 + 12.0f, 18.0f);
+    for (const auto& md : modes) if (id == md.id) return Rectangle<float> (md.x, md.y, md.w, 2.0f * md.h + 1.0f).expanded (3.0f);
+    if (id == "lowCut" || id == "highCut") return Rectangle<float> (cutX0 - 10.0f, cutY - 18.0f, cutX1 - cutX0 + 20.0f, 36.0f);
+    if (id == "magnitude") return Rectangle<float> (magX0 - 14.0f, 0.0f, magX1 - magX0 + 28.0f, 40.0f);
+    return {};                           // interrupteurs des modules, EQ : toute la fenetre
 }
 
 //==============================================================================
@@ -304,7 +332,8 @@ void PatinaEditor::timerCallback()
     const int pc = proc.presetCounter.load();
     const bool presetLoaded = pc != lastPresetCounter;
     lastPresetCounter = pc;
-    bool anyChange = false;
+    bool fullRepaint = presetLoaded;
+    Rectangle<float> dirtyArea;
     for (int i = 0; i < PatinaProcessor::numSpecs(); ++i)
     {
         const float v = proc.rawValue (PatinaProcessor::spec (i).id);
@@ -313,10 +342,12 @@ void PatinaEditor::timerCallback()
             if (! presetLoaded)
             {
                 flash (String (PatinaProcessor::spec (i).name) + "  " + PatinaProcessor::valueText (i, v));
-                proc.presetName = {};
+                proc.presetDirty = true;
             }
             lastVals[(size_t) i] = v;
-            anyChange = true;
+            const auto r = areaFor (i);                      // seule la zone du reglage est redessinee
+            if (r.isEmpty()) fullRepaint = true;
+            else dirtyArea = dirtyArea.isEmpty() ? r : dirtyArea.getUnion (r);
         }
     }
     if (const int lt = proc.learnTarget.load(); lt >= 0)
@@ -346,7 +377,8 @@ void PatinaEditor::timerCallback()
     animPhase += 1.0 / 30.0;
     askRepaint ({ 0.0f, 50.0f, baseW, 76.0f });
 
-    if (anyChange || ledsMoving || drag.t != T::none) askRepaint ({ 0.0f, 0.0f, baseW, baseH });
+    if (fullRepaint || ledsMoving) askRepaint ({ 0.0f, 0.0f, baseW, baseH });
+    else if (! dirtyArea.isEmpty()) askRepaint (dirtyArea);
     if (std::abs (dStatus - statusAlpha) > 0.003f || statusText != dStatusText || presetText != dPresetText)
     {
         dStatus = statusAlpha; dStatusText = statusText; dPresetText = presetText;
@@ -878,11 +910,26 @@ int PatinaEditor::paramIndexFor (const Hit& h) const
 void PatinaEditor::mouseMove (const MouseEvent& e)
 {
     const auto h = hitAt (toUnits (e.position));
-    if (! (h == hover)) { hover = h; askRepaint ({ 0.0f, 0.0f, baseW, baseH }); }
+    if (! (h == hover)) { askRepaint (hoverArea (hover)); hover = h; askRepaint (hoverArea (hover)); }
     setMouseCursor (h.t != T::none ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
 }
 
-void PatinaEditor::mouseExit (const MouseEvent&) { if (hover.t != T::none) { hover = {}; askRepaint ({ 0.0f, 0.0f, baseW, baseH }); } }
+void PatinaEditor::mouseExit (const MouseEvent&) { if (hover.t != T::none) { askRepaint (hoverArea (hover)); hover = {}; } }
+
+// seuls les selecteurs et la pastille ont un etat de survol visible
+Rectangle<float> PatinaEditor::hoverArea (const Hit& h) const
+{
+    switch (h.t)
+    {
+        case T::selPrev: case T::selNext: case T::selName:
+        {
+            const auto& se = layout::selectors[h.i];
+            return Rectangle<float> (se.x - se.w * 0.5f, se.y, se.w, se.h).expanded (4.0f);
+        }
+        case T::pillPrev: case T::pillNext: case T::pillName: case T::pillSave: return layout::pill.expanded (3.0f);
+        default: return {};
+    }
+}
 
 void PatinaEditor::mouseDown (const MouseEvent& e)
 {
@@ -916,15 +963,17 @@ void PatinaEditor::mouseDown (const MouseEvent& e)
         case T::pillName: showPresetMenu (u); return;
         case T::pillSave:
         {
-            PopupMenu save; save.setLookAndFeel (&menuLnf);
-            NineHandsMenu::addHeader (save, menuLnf.f, NineHandsMenu::icoSave, menuAccent, "Save user preset", presetLine());
-            for (int sl = 1; sl <= 9; ++sl)
+            // preset utilisateur en cours : l'enregistrer tel quel ou sous un autre nom ; sinon demander un nom
+            if (proc.isUserPreset (proc.presetName))
             {
-                const auto n = proc.userPresetName (sl);
-                save.addItem (300 + sl, "User " + String (sl) + (n.isNotEmpty() ? " : " + n + "  (overwrite)" : String()));
+                PopupMenu save; save.setLookAndFeel (&menuLnf);
+                NineHandsMenu::addHeader (save, menuLnf.f, NineHandsMenu::icoSave, menuAccent, "Save Preset", presetLine());
+                NineHandsMenu::addItem (save, 3000, "Save \"" + proc.presetName + "\"", NineHandsMenu::icoSave);
+                NineHandsMenu::addItem (save, 3001, "Save As New Preset...", NineHandsMenu::icoSave);
+                save.showMenuAsync (PopupMenu::Options().withMousePosition(),
+                    [safe = Component::SafePointer<PatinaEditor> (this)] (int r) { if (safe != nullptr) safe->handlePresetResult (r); });
             }
-            save.showMenuAsync (PopupMenu::Options().withMousePosition(),
-                [safe = Component::SafePointer<PatinaEditor> (this)] (int r) { if (safe != nullptr && r > 300) safe->askUserPresetName (r - 300); });
+            else askUserPresetName (proc.presetName);
             return;
         }
         case T::menu: showContextMenu (-1); return;
@@ -1037,34 +1086,101 @@ void PatinaEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails&
 //==============================================================================
 // Presets
 //==============================================================================
-void PatinaEditor::stepPreset (int delta)
+// liste complete parcourue par les fleches : presets d'usine puis presets utilisateur (tries par nom)
+std::vector<PatinaEditor::PresetRef> PatinaEditor::allPresets()
 {
-    const int n = (int) PatinaProcessor::factoryPresets().size();
-    int cp = proc.getCurrentProgram();
-    if (proc.presetName != PatinaProcessor::factoryPresets()[(size_t) jlimit (0, n - 1, cp)].name)
-        cp = delta > 0 ? -1 : 0;
-    proc.setCurrentProgram ((cp + delta + n) % n);
-    proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    std::vector<PresetRef> v;
+    const auto& fp = PatinaProcessor::factoryPresets();
+    for (int i = 0; i < (int) fp.size(); ++i) v.push_back ({ false, i, String::fromUTF8 (fp[(size_t) i].name) });
+    const auto& up = proc.userPresets (true);
+    for (int i = 0; i < (int) up.size(); ++i) v.push_back ({ true, i, up[(size_t) i].name });
+    return v;
 }
 
-void PatinaEditor::askUserPresetName (int slot)
+void PatinaEditor::stepPreset (int delta)
 {
-    nameDialog = std::make_unique<AlertWindow> ("Save user preset " + String (slot), "Preset name:", MessageBoxIconType::NoIcon, this);
-    nameDialog->addTextEditor ("name", proc.presetName.isNotEmpty() ? proc.presetName : "User " + String (slot));
+    const auto list = allPresets();
+    const int n = (int) list.size();
+    int cur = -1;
+    for (int i = 0; i < n; ++i)
+        if (list[(size_t) i].name == proc.presetName && (list[(size_t) i].user == proc.isUserPreset (proc.presetName))) { cur = i; break; }
+    const int next = cur < 0 ? (delta > 0 ? 0 : n - 1) : (cur + delta + n) % n;
+    const auto& p = list[(size_t) next];
+    if (p.user) proc.loadUserPreset (p.name);
+    else
+    {
+        proc.setCurrentProgram (p.index);
+        proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    }
+}
+
+void PatinaEditor::askUserPresetName (const String& suggestion)
+{
+    nameDialog = std::make_unique<AlertWindow> ("Save Preset", "Preset name:", MessageBoxIconType::NoIcon, this);
+    nameDialog->addTextEditor ("name", suggestion.isNotEmpty() && suggestion != "Untitled" ? suggestion : String ("My Preset"));
     if (auto* te = nameDialog->getTextEditor ("name")) te->setLookAndFeel (&menuLnf);   // clic droit : menu standard du plugin
     nameDialog->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
     nameDialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-    nameDialog->enterModalState (true, ModalCallbackFunction::create ([this, slot] (int r)
+    nameDialog->enterModalState (true, ModalCallbackFunction::create ([this] (int r)
     {
         if (r == 1 && nameDialog != nullptr)
         {
-            auto n = nameDialog->getTextEditorContents ("name").trim();
-            if (n.isEmpty()) n = "User " + String (slot);
-            proc.saveUserPreset (slot, n);
-            flash ("Saved  " + n);
+            auto n = nameDialog->getTextEditorContents ("name").trim().removeCharacters ("\"<>");
+            if (n.isEmpty()) n = "My Preset";
+            for (const auto& fp : PatinaProcessor::factoryPresets())            // jamais le nom d'un preset d'usine
+                if (n.equalsIgnoreCase (String::fromUTF8 (fp.name))) { n << " (User)"; break; }
+            const bool existed = proc.isUserPreset (n);
+            proc.saveUserPreset (n);
+            flash ((existed ? "Overwritten  " : "Saved  ") + n);
         }
         nameDialog.reset();
     }), false);
+}
+
+// saisie d'une valeur au clavier (clic droit sur un reglage > Set Value)
+void PatinaEditor::askValue (int si)
+{
+    const auto& sp = PatinaProcessor::spec (si);
+    valueDialog = std::make_unique<AlertWindow> (String (sp.name), "Value:", MessageBoxIconType::NoIcon, this);
+    valueDialog->addTextEditor ("v", PatinaProcessor::valueText (si, proc.rawValue (sp.id)));
+    if (auto* te = valueDialog->getTextEditor ("v")) te->setLookAndFeel (&menuLnf);
+    valueDialog->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
+    valueDialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+    valueDialog->enterModalState (true, ModalCallbackFunction::create ([this, si] (int r)
+    {
+        if (r == 1 && valueDialog != nullptr)
+        {
+            const auto& spc = PatinaProcessor::spec (si);
+            const auto t = valueDialog->getTextEditorContents ("v").trim().toLowerCase();
+            const auto num = t.retainCharacters ("0123456789.,-+").replaceCharacter (',', '.');
+            if (num.containsAnyOf ("0123456789"))
+            {
+                float v = num.getFloatValue();
+                switch (spc.unit)
+                {
+                    case PatinaProcessor::uHz:      if (t.contains ("k")) v *= 1000.0f; break;
+                    case PatinaProcessor::uPct: case PatinaProcessor::uBipolar: case PatinaProcessor::uWidth: v /= 100.0f; break;
+                    default: break;
+                }
+                setPlain (spc.id, jlimit (spc.min, spc.max, v));
+            }
+        }
+        valueDialog.reset();
+    }), false);
+}
+
+void PatinaEditor::doUndo (bool isRedo)
+{
+    if (isRedo ? proc.redo() : proc.undo()) flash (isRedo ? "Redo" : "Undo", 1.2);
+    else flash (isRedo ? "Nothing to redo" : "Nothing to undo", 1.2);
+}
+
+bool PatinaEditor::keyPressed (const KeyPress& k)
+{
+    const auto m = k.getModifiers();
+    if (m.isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'z')) { doUndo (m.isShiftDown()); return true; }
+    if (m.isCommandDown() && (k.getKeyCode() == 'Y' || k.getKeyCode() == 'y')) { doUndo (true); return true; }
+    return false;
 }
 
 static void addFactory (PopupMenu& m, const PatinaProcessor& proc, int base)
@@ -1072,14 +1188,81 @@ static void addFactory (PopupMenu& m, const PatinaProcessor& proc, int base)
     const auto& fp = PatinaProcessor::factoryPresets();
     StringArray cats;
     for (const auto& p : fp) cats.addIfNotAlreadyThere (p.category);
+    const bool userCur = proc.isUserPreset (proc.presetName);
     for (const auto& c : cats)
     {
         PopupMenu sub;
+        bool any = false;
         for (int i = 0; i < (int) fp.size(); ++i)
             if (c == fp[(size_t) i].category)
-                NineHandsMenu::addItem (sub, base + i, String::fromUTF8 (fp[(size_t) i].name), NineHandsMenu::icoDot, true, proc.presetName == String::fromUTF8 (fp[(size_t) i].name));
-        m.addSubMenu (c, sub);
+            {
+                const bool cur = ! userCur && proc.presetName == String::fromUTF8 (fp[(size_t) i].name);
+                any = any || cur;
+                NineHandsMenu::addItem (sub, base + i, String::fromUTF8 (fp[(size_t) i].name), NineHandsMenu::icoDot, true, cur);
+            }
+        m.addSubMenu (c, sub, true, nullptr, any);
     }
+}
+
+// bloc presets commun a la pastille et au menu clic droit
+void PatinaEditor::addPresetItems (PopupMenu& m)
+{
+    using namespace NineHandsMenu;
+    m.addSectionHeader ("Factory Presets");
+    addFactory (m, proc, 100);
+    m.addSeparator();
+    const auto& up = proc.userPresets (true);
+    PopupMenu user;
+    for (int i = 0; i < (int) up.size(); ++i)
+        addItem (user, 2000 + i, up[(size_t) i].name, icoDot, true, up[(size_t) i].name == proc.presetName);
+    if (up.empty()) user.addItem (-1, "(no user preset yet)", false);
+    NineHandsMenu::addSubMenu (m, "User Presets", user, icoLoad);
+    const bool isUser = proc.isUserPreset (proc.presetName);
+    if (isUser) addItem (m, 3000, "Save \"" + proc.presetName + "\"", icoSave, proc.presetDirty.load());
+    addItem (m, 3001, "Save As New Preset...", icoSave);
+    if (isUser) addItem (m, 3002, "Delete \"" + proc.presetName + "\"", icoClear);
+    m.addSeparator();
+    addItem (m, 3003, "Set As Startup Preset", icoPreset);
+    if (proc.hasStartupPreset()) addItem (m, 3004, "Reset Startup Preset", icoClear);
+    m.addSeparator();
+    addItem (m, 3010, "Undo", icoNone, proc.canUndo());
+    addItem (m, 3011, "Redo", icoNone, proc.canRedo());
+}
+
+bool PatinaEditor::handlePresetResult (int r)
+{
+    auto& pr = proc;
+    if (r >= 100 && r < 200)
+    {
+        pr.setCurrentProgram (r - 100);
+        pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    }
+    else if (r >= 2000 && r < 3000)
+    {
+        const auto& up = pr.userPresets();
+        if (isPositiveAndBelow (r - 2000, (int) up.size())) pr.loadUserPreset (up[(size_t) (r - 2000)].name);
+    }
+    else if (r == 3000) { pr.saveUserPreset (pr.presetName); flash ("Saved  " + pr.presetName); }
+    else if (r == 3001) askUserPresetName (pr.presetName);
+    else if (r == 3002)
+    {
+        const auto n = pr.presetName;
+        auto opts = MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle ("Delete Preset")
+                      .withMessage ("Delete the user preset \"" + n + "\" ?").withButton ("Delete").withButton ("Cancel").withAssociatedComponent (this);
+        AlertWindow::showAsync (opts, [safe = Component::SafePointer<PatinaEditor> (this), n] (int b)
+        {
+            if (safe == nullptr || b != 1) return;
+            safe->proc.deleteUserPreset (n);
+            safe->proc.presetDirty = true;
+            safe->flash ("Deleted  " + n);
+        });
+    }
+    else if (r == 3003) { pr.setStartupPreset(); flash ("Startup preset set"); }
+    else if (r == 3004) { pr.clearStartupPreset(); flash ("Startup preset reset"); }
+    else if (r == 3010) doUndo (false);
+    else if (r == 3011) doUndo (true);
+    else return false;
+    return true;
 }
 
 void PatinaEditor::showPresetMenu (Point<float>)
@@ -1087,31 +1270,12 @@ void PatinaEditor::showPresetMenu (Point<float>)
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
     NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, menuAccent, "Presets", presetLine());
-    m.addSectionHeader ("Factory presets");
-    addFactory (m, proc, 100);
-    m.addSeparator();
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto n = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n : String ("  (empty)")), n.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n + "  (overwrite)" : String()));
-    }
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
+    addPresetItems (m);
     const auto area = layout::pill.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
         [safe = Component::SafePointer<PatinaEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
-            auto& pr = safe->proc;
-            if (r >= 100 && r < 200)
-            {
-                pr.setCurrentProgram (r - 100);
-                pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
-            }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) safe->askUserPresetName (r - 300);
+            if (safe != nullptr && r != 0) safe->handlePresetResult (r);
         });
 }
 
@@ -1130,25 +1294,18 @@ PopupMenu PatinaEditor::buildContextMenu (int learnIdx)
     {
         const auto& s = PatinaProcessor::spec (learnIdx);
         addHeader (menu, menuLnf.f, s.kind == PatinaProcessor::kBool ? icoSwitch : icoKnob, menuAccent, s.name, "MIDI: " + ccText (learnIdx));
-        menu.addItem (1000 + learnIdx, "MIDI Learn: " + String (s.name), true, lt == learnIdx);
-        menu.addItem (1100 + learnIdx, "Clear MIDI: " + String (s.name), proc.ccMap[learnIdx].load() >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        if (s.kind == PatinaProcessor::kFloat && s.unit != PatinaProcessor::uBalance)
+            addItem (menu, 1300 + learnIdx, "Set Value...", icoKnob);
+        addItem (menu, 1400 + learnIdx, "Reset To Default", icoClear);
+        menu.addSeparator();
+        addItem (menu, 1000 + learnIdx, "MIDI Learn: " + String (s.name), icoMidi, true, lt == learnIdx);
+        addItem (menu, 1100 + learnIdx, "Clear MIDI: " + String (s.name), icoClear, proc.ccMap[learnIdx].load() >= 0);
+        addItem (menu, 1200, "Cancel MIDI Learn", icoNone, lt >= 0);
         return menu;
     }
 
-    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Patina", "Lo-fi color");
-    PopupMenu factory;
-    addFactory (factory, proc, 100);
-    menu.addSubMenu ("Factory presets", factory);
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto nm = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (nm.isNotEmpty() ? " : " + nm : String ("  (empty)")), nm.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (nm.isNotEmpty() ? " : " + nm + "  (overwrite)" : String()));
-    }
-    menu.addSubMenu ("Load user preset", load);
-    menu.addSubMenu ("Save user preset", save);
+    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Patina", presetLine());
+    addPresetItems (menu);
     menu.addSeparator();
 
     PopupMenu midi;
@@ -1166,8 +1323,8 @@ PopupMenu PatinaEditor::buildContextMenu (int learnIdx)
         midi.addSubMenu (gr.name, sub);
     }
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, proc.rawValue ("ccmomentary") < 0.5f);
     midi.addSeparator();
@@ -1177,8 +1334,8 @@ PopupMenu PatinaEditor::buildContextMenu (int learnIdx)
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
 
@@ -1196,13 +1353,13 @@ void PatinaEditor::showContextMenu (int learnIdx)
             if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowHeight (sizeHeight (sz)); return; }
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.setGlowPercent (pc); ed.flash ("Glow  " + String (pc) + " %"); return; }
             const int n = PatinaProcessor::numSpecs();
-            if (r >= 100 && r < 200)
+            if (ed.handlePresetResult (r)) return;
+            if (r >= 1300 && r < 1300 + n) ed.askValue (r - 1300);
+            else if (r >= 1400 && r < 1400 + n)
             {
-                pr.setCurrentProgram (r - 100);
-                pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+                if (auto* p = pr.apvts.getParameter (PatinaProcessor::spec (r - 1400).id))
+                { p->beginChangeGesture(); p->setValueNotifyingHost (p->getDefaultValue()); p->endChangeGesture(); }
             }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) ed.askUserPresetName (r - 300);
             else if (r == NineHandsWindow::idLatch || r == NineHandsWindow::idMomentary) pr.setParam ("ccmomentary", r == NineHandsWindow::idMomentary ? 1.0f : 0.0f);
             else if (r >= 1000 && r < 1000 + n)
             {

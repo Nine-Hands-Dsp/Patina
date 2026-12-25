@@ -152,6 +152,50 @@ int main()
         const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         std::printf ("CPU : 10 s de stereo en %.2f s (%.1f %% d'un coeur)\n", sec, sec * 10.0);
     }
+    std::printf ("== BYPASS : sortie = entree retardee de la latence, sans clic ==\n");
+    {
+        // tout a zero, EQ coupe : la sortie traitee et la sortie contournee doivent avoir le meme retard
+        sineOnly = false;
+        const double fs = 48000; const int N = (int) fs * 2;
+        std::vector<float> a (N), b (N), c (N), d (N), in (N), in2 (N);
+        makeInput (in, in2, fs, 0.25);
+        Settings st = base; st.eqOn = false; Settings by = st; by.bypass = true;
+        Engine e1, e2; e1.prepare (fs, 256); e2.prepare (fs, 256);
+        a = in; b = in; c = in; d = in;
+        for (int p = 0; p < N; p += 256)
+        {
+            float* io1[2] { a.data() + p, b.data() + p }; e1.process (io1, 2, std::min (256, N - p), st);
+            float* io2[2] { c.data() + p, d.data() + p }; e2.process (io2, 2, std::min (256, N - p), by);
+        }
+        // meilleur decalage (le chemin traite garde la petite rotation de phase des filtres EQ / anti-continu)
+        int bestLag = 99; double best = 1e9;
+        for (int lag = -6; lag <= 6; ++lag)
+        {
+            double acc = 0;
+            for (int i = (int) (0.3 * fs); i < N - 8; ++i) { const double df = a[i] - c[i + lag]; acc += df * df; }
+            if (acc < best) { best = acc; bestLag = lag; }
+        }
+        const bool ok = bestLag == 0;
+        std::printf ("  decalage traite / contourne : %d echantillon(s)  %s\n", bestLag, ok ? "ok" : "<<< ECHEC");
+        if (! ok) ++fails;
+        sineOnly = true;
+        // bascule bypass toutes les 125 ms, modules actifs : aucun clic
+        Settings fx = base; fx.amount[2] = 0.8; fx.amount[4] = 0.5;
+        const auto ref = run (fx, 0.25, 2.0);
+        Engine e3; e3.prepare (fs, 256);
+        std::vector<float> L (N), R (N); makeInput (L, R, fs, 0.25);
+        double mj = 0;
+        for (int p = 0; p < N; p += 256)
+        {
+            Settings cur = fx; cur.bypass = ((p / 6000) & 1) != 0;
+            float* io[2] { L.data() + p, R.data() + p }; e3.process (io, 2, std::min (256, N - p), cur);
+        }
+        for (int i = (int) (0.3 * fs); i < N; ++i) mj = std::max (mj, (double) std::abs (L[i] - 2 * L[i - 1] + L[i - 2]));
+        const bool ok2 = mj <= ref.maxJump * 1.6 + 0.002;
+        std::printf ("  bascule du bypass : d2 %.4f (ref %.4f)  %s\n", mj, ref.maxJump, ok2 ? "ok" : "<<< ECHEC");
+        if (! ok2) ++fails;
+        sineOnly = false;
+    }
     { Engine e; e.prepare (48000, 256); std::printf ("latence : %d echantillons\n", e.latencySamples()); }
     std::printf (fails ? "\n%d ECHEC(S)\n" : "\nTOUT EST OK\n", fails);
     return fails ? 1 : 0;

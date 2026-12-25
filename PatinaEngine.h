@@ -23,11 +23,12 @@ constexpr double pi = 3.14159265358979323846;
 constexpr double twoPi = 2.0 * pi;
 
 //============================================================================== listes
-constexpr int numNoiseTypes = 14;
+constexpr int numNoiseTypes = 16;
 inline const char* noiseTypeName (int i)
 {
     static const char* n[numNoiseTypes] = { "VINYL 1", "VINYL 2", "TAPE 7.5", "TAPE 15", "CASSETTE", "VHS MACHINE", "RADIO",
-                                            "HUM 50 HZ", "HUM 60 HZ", "STUDIO", "STOMPBOX", "8-BIT", "WHITE", "PINK" };
+                                            "HUM 50 HZ", "HUM 60 HZ", "STUDIO", "STOMPBOX", "8-BIT", "WHITE", "PINK",
+                                            "ELECTRIC", "LUNAR LINK" };
     return n[std::clamp (i, 0, numNoiseTypes - 1)];
 }
 constexpr int numDistTypes = 6;
@@ -267,6 +268,7 @@ struct Settings
     double inputDb = 0, outputDb = 0, width = 1.0;
     bool eqOn = true; double lowCut = 20, highCut = 20000; bool lowHard = false, highHard = false;
     double tone = 0; bool toneMid = false;
+    bool bypass = false;           // contournement de l'hote : sortie = entree retardee de la latence (fondu 20 ms)
 
     bool on[6] { true, true, true, true, true, true };
     double amount[6] {};           // gros potards
@@ -297,6 +299,7 @@ public:
         }
         flicker.set (fs, 0.35); fade.set (fs, 0.8);
         humPhase = 0; whinePhase = 0; bitHold[0] = bitHold[1] = 0; bitPh = 0;
+        sputter = 0; beepT = 1.0; beepEnv = 0; beepOn = false;
     }
 
     // une paire d'echantillons de bruit (avant niveau), RMS ~ 0,1 (-20 dBFS) pour chaque type
@@ -402,6 +405,38 @@ public:
                 break;
             }
             case 12: l = w[0] * 0.1; r = w[1] * 0.1; break;           // WHITE
+            case 14:                 // ELECTRIC : buzz de redressement (100 Hz) riche en harmoniques, gresillements, coupures breves
+            {
+                humPhase += 50.0 / fs; if (humPhase > 1) humPhase -= 1;
+                const double t = twoPi * humPhase;
+                const double rect = std::abs (std::sin (t));                                  // double alternance
+                const double buzz = std::pow (rect, 6.0) - 0.246;                            // pointes serrees : buzz aigu
+                if (rng.unit() < 0.00025) sputter = 0.02 + 0.08 * rng.unit();              // gresillement (faux contact)
+                sputter = std::max (0.0, sputter - 1.0 / fs);
+                const double arc = sputter > 0 ? (rng.unit() < 0.35 ? rng.uni() : 0.0) * 0.9 : 0.0;
+                for (int c = 0; c < 2; ++c)
+                {
+                    const double hiss = bp[c].process (w[c]) * 0.05;
+                    (c == 0 ? l : r) = buzz * 0.32 * (1.0 + 0.08 * fl) + crk[c].process (arc) * 0.5 + hiss;
+                }
+                break;
+            }
+            case 15:                 // LUNAR LINK : liaison radio lointaine, souffle filtre qui respire, bips d'alternat
+            {
+                const double f = 0.55 + 0.45 * fade.next (rngR);
+                beepT -= 1.0 / fs;
+                if (beepT <= 0) { beepOn = ! beepOn; beepT = beepOn ? 0.25 : 2.5 + 5.0 * rng.unit(); }
+                whinePhase += 2525.0 / fs; if (whinePhase > 1) whinePhase -= 1;
+                beepEnv += ((beepOn ? 1.0 : 0.0) - beepEnv) * (1.0 - std::exp (-1.0 / (0.004 * fs)));
+                const double beep = std::sin (twoPi * whinePhase) * 0.09 * beepEnv;
+                for (int c = 0; c < 2; ++c)
+                {
+                    double v = radio[c].process (w[c] * 0.8 + p[c] * 0.6) * 0.5 * f;
+                    if ((c == 0 ? rng : rngR).unit() < 0.0006) v += (c == 0 ? rng : rngR).uni() * 0.5;
+                    (c == 0 ? l : r) = std::tanh (v * 1.6) * 0.7 + beep;
+                }
+                break;
+            }
             default: l = p[0] * 0.55; r = p[1] * 0.55; break;          // PINK
         }
     }
@@ -414,6 +449,7 @@ private:
     double brown[2] {};
     Drift flicker, fade;
     double humPhase = 0, whinePhase = 0, bitHold[2] {}, bitPh = 0;
+    double sputter = 0, beepT = 1.0, beepEnv = 0; bool beepOn = false;
 };
 
 //============================================================================== moteur
@@ -431,6 +467,7 @@ public:
         {
             wobLine[c].prepare (wobMax);
             preLine[c].prepare ((int) std::ceil (0.30 * fs));
+            byLine[c].prepare ((int) std::ceil (wobCentreMs * 0.001 * fs + Oversampler4::latency()) + 8);
             dcDist[c].prepare (fs, 8.0); dcOut[c].prepare (fs, 4.0);
             os[c].prepare(); restOs[c].prepare();
         }
@@ -468,7 +505,7 @@ public:
     {
         for (int c = 0; c < 2; ++c)
         {
-            wobLine[c].reset(); preLine[c].reset(); os[c].reset(); restOs[c].reset();
+            wobLine[c].reset(); preLine[c].reset(); byLine[c].reset(); os[c].reset(); restOs[c].reset();
             dcDist[c].reset(); dcOut[c].reset();
             for (auto* f : { &distBand[c], &distBandHi[c], &digBand[c], &digBandHi[c], &eqLo1[c], &eqLo2[c], &eqHi1[c], &eqHi2[c],
                              &digSmooth1[c], &digSmooth2[c], &spLo[c], &spHi[c] })
@@ -499,6 +536,7 @@ public:
         const double aS = 1.0 - std::exp (-1.0 / (tSm * fs));
         const double aSlow = 1.0 - std::exp (-1.0 / (0.12 * fs));
         const double aEn = 1.0 / (0.015 * fs);         // fondu des interrupteurs : 15 ms
+        const double aBy = 1.0 / (0.020 * fs);         // fondu du contournement : 20 ms
 
         // cibles (MAGNITUDE applique)
         double tAmt[6];
@@ -553,6 +591,7 @@ public:
             x[1] = numCh > 1 ? io[1][i] : io[0][i];
             if (! std::isfinite (x[0])) x[0] = 0;
             if (! std::isfinite (x[1])) x[1] = 0;
+            byLine[0].push ((float) x[0]); byLine[1].push ((float) x[1]);
             x[0] *= inG; x[1] *= inG;
 
             // ---------- NOISE (genere ici, ajoute PRE maintenant ou POST apres l'EQ)
@@ -827,6 +866,13 @@ public:
                     peakOut[c] = std::max (peakOut[c] * 0.9997, av);
                     y[c] = v;
                 }
+                byMix += std::clamp ((s.bypass ? 1.0 : 0.0) - byMix, -aBy, aBy);
+                if (byMix > 0.0)
+                {
+                    const double dl = wobCentreMs * 0.001 * fs + Oversampler4::latency();
+                    y[0] = lerp (y[0], byLine[0].read (dl), byMix);
+                    y[1] = lerp (y[1], byLine[1].read (dl), byMix);
+                }
                 io[0][i] = (float) y[0];
                 if (numCh > 1) io[1][i] = (float) y[1];
             }
@@ -869,7 +915,7 @@ private:
     // niveau a 100 % (x 0,1 RMS) : souffles plus presents, craquements et ronflements plus discrets
     static double noiseLevel (int t)
     {
-        static const double lv[numNoiseTypes] = { 0.9, 1.0, 1.4, 1.2, 1.5, 1.4, 1.3, 1.1, 1.1, 1.2, 1.3, 1.1, 0.9, 1.2 };
+        static const double lv[numNoiseTypes] = { 0.9, 1.0, 1.4, 1.2, 1.5, 1.4, 1.3, 1.1, 1.1, 1.2, 1.3, 1.1, 0.9, 1.2, 1.0, 1.2 };
         return lv[std::clamp (t, 0, numNoiseTypes - 1)];
     }
 
@@ -959,10 +1005,12 @@ private:
         spDecay = s.spaceDecay; spLoF = s.spaceLo; spHiF = s.spaceHi; spPre = s.spacePredelay; spSt = s.spaceStereo ? 1 : 0;
         magBal = s.magBalance; magRate = s.magRate; magDrop = s.magDropouts; magSt = s.magStereo ? 1 : 0;
         toneMode = s.toneMid ? 1 : 0;
+        byMix = s.bypass ? 1 : 0;
         updateCoefs();
     }
 
     double fs = 48000; bool prepared = false, first = true, resetPending = false;
+    DelayLine byLine[2]; double byMix = 0;
     int coefTick = 0;
     // etats lisses
     double amt[6] {}, enable[6] {}, fluxAmt[6] {}, fx[6] {};

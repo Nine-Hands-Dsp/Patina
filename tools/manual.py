@@ -133,10 +133,13 @@ PRESETS = [("Patina Classic", "Démarrage", "Un peu de tout : vinyle discret, l�
            ("Broken Speaker", "Post-production", "Haut-parleur déchiré : SPEAKER dans le médium, décrochages."),
            ("Tape Dropouts", "Post-production", "Bande abîmée : MAGNETIC fort, décrochages fréquents et indépendants à gauche et à droite."),
            ("Hum & Hiss", "Post-production", "Ronflement secteur 50 Hz bien présent, le reste presque neutre."),
-           ("Dreamy Space", "Guitare", "Chorus stéréo et longue réverbération sombre (predelay 60 ms) : ambiance rêveuse.")]
+           ("Dreamy Space", "Guitare", "Chorus stéréo et longue réverbération sombre (predelay 60 ms) : ambiance rêveuse."),
+           ("Lunar Transmission", "Post-production", "Liaison radio lointaine : bruit LUNAR LINK et ses bips, bande étroite, SPEAKER, décrochages, mono."),
+           ("Faulty Wiring", "Post-production", "Câblage défectueux : buzz ELECTRIC qui suit un peu le signal, SHAPER, petits décrochages.")]
 NOISES = "VINYL 1, VINYL 2 (craquements et crépitements, plus denses sur le 2), TAPE 7.5, TAPE 15 (souffle de magnétophone), CASSETTE, " \
          "VHS MACHINE (souffle étroit, sifflement de balayage, bourdonnement), RADIO (bande de la voix, évanouissements, parasites), " \
-         "HUM 50 HZ, HUM 60 HZ (secteur et harmoniques), STUDIO (ambiance de pièce), STOMPBOX (souffle de pédale fuzz), 8-BIT, WHITE, PINK"
+         "HUM 50 HZ, HUM 60 HZ (secteur et harmoniques), STUDIO (ambiance de pièce), STOMPBOX (souffle de pédale fuzz), 8-BIT, WHITE, PINK, " \
+         "ELECTRIC (buzz de redressement et grésillements de faux contact), LUNAR LINK (liaison radio lointaine qui respire, avec des bips d'alternat)"
 DISTS = [("TUBE", "Lampe polarisée : asymétrique, ajoute surtout l'harmonique 2, la plus douce."),
          ("TUBEPAIR", "Paire de lampes en push-pull : symétrique, harmonique 3, compression ronde. Type par défaut."),
          ("TRANSFORMER", "Transformateur : le grave sature en premier, coude progressif, très « gras »."),
@@ -257,13 +260,18 @@ f += [table([["Commande", "Plage", "Effet"],
         "de dépasser 0 dBFS (il n'agit qu'au-dessus de −0,2 dBFS).", "small")]
 f += [P("Souris", "h2")]
 f += bullets(["<b>Potards</b> : glisser vers le haut pour augmenter (<b>Maj</b> = réglage fin), molette, <b>double-clic</b> = valeur par défaut. "
-              "Marqueur, chapeau et ombre tournent ensemble, avec un léger flou de mouvement.",
+              "Marqueur, chapeau et ombre tournent ensemble.",
               "<b>Curseurs</b> (WOW / FLUTTER, DECAY, FLUX, FOCUS, CUT, MAGNITUDE) : cliquer ou glisser, molette, double-clic = valeur par défaut. "
               "Sur FOCUS et CUT, glisser entre les deux flèches déplace toute la bande.",
-              "<b>Boutons</b> (ROUTING, STEREO, CUT, MODE, EQ, voyants) : un clic bascule."])
+              "<b>Boutons</b> (ROUTING, STEREO, CUT, MODE, EQ, voyants) : un clic bascule.",
+              "<b>Clic droit sur un réglage</b> : <b>Set Value</b> pour taper une valeur au clavier (par exemple 2,5 kHz, -6 dB, 120 ms, 35 %) et "
+              "<b>Reset To Default</b>.",
+              "<b>Undo</b> / <b>Redo</b> (clic droit ou menu des presets) : annule ou rétablit les derniers réglages faits à la souris et les changements "
+              "de preset, jusqu'à 200 pas. L'automation du DAW et le MIDI ne sont pas concernés."])
 
 midi = [["Commande", "Type"],
-        ["Potards, curseurs, FOCUS, CUT, MAGNITUDE", "Continu : 0-127 = toute la course (idéal sur une pédale d'expression)."],
+        ["Potards, curseurs, FOCUS, CUT, MAGNITUDE", "Continu : toute la course. Patina apprend la course réellement envoyée par la pédale d'expression "
+         "(0 et 100 % exacts même si elle n'envoie que 2-116), avec de petites zones mortes aux butées."],
         ["TYPE de NOISE et de DISTORT", "0-127 réparti sur les types."],
         ["Voyants, ROUTING, STEREO, CUT, MODE, EQ", "À accrochage (défaut) : 64-127 = allumé, 0-63 = éteint. Momentané : chaque appui bascule."],
         ["Program Change", "Non apprenable : le programme n charge le preset usine n+1 (programme 0 = Patina Classic)."]]
@@ -275,7 +283,7 @@ f += bullets(["<b>Clic droit sur une commande</b> (potard, curseur, bouton, voya
               "Un CC déjà utilisé par une autre commande lui est retiré.",
               "<b>Clic droit ailleurs &gt; MIDI</b> : Learn de chaque réglage, rangés par groupe (Main, Flux, Noise, Wobble, Distort, Digital, Space, "
               "Magnetic, Master), <b>Clear all MIDI assignments</b>, boutons MIDI à accrochage ou momentanés.",
-              "Les assignations sont enregistrées avec le projet ; tous les réglages sont aussi automatisables depuis le DAW."])
+              "Les assignations (et la course apprise de chaque pédale) sont enregistrées avec le projet ; tous les réglages sont aussi automatisables depuis le DAW."])
 f += [KeepTogether([Spacer(1, 1 * mm), table(midi, [62 * mm, W - 62 * mm])])]
 
 f += [P("8. Fenêtre, menus et ligne d'état", "h1")]
@@ -285,17 +293,25 @@ f += bullets(["La fenêtre s'ouvre à la taille par défaut, <b>60 %</b> tant qu
               "Clic droit &gt; <b>Glow intensity</b> : <b>25 %</b>, <b>50 %</b>, <b>75 %</b> ou <b>100 %</b> (par défaut) dose le halo des anneaux, des voyants, "
               "des afficheurs et de MAGNITUDE. Commun à toutes les instances.",
               "Les menus du clic droit s'ouvrent là où vous cliquez.",
-              "La <b>barre de presets</b> et la <b>ligne d'état</b> partagent la pastille du haut : au repos, le preset en cours (ou <i>Edited</i>) ; dès qu'un "
+              "Le bouton de contournement de REAPER (bypass de l'effet) passe par le réglage <b>Bypass</b> de Patina : fondu sans clic, et le son "
+              "contourné reste aligné avec les autres pistes (même latence).",
+              "La <b>barre de presets</b> et la <b>ligne d'état</b> partagent la pastille du haut : au repos, le preset en cours, suivi de <b>*</b> quand un "
+              "réglage a changé depuis son chargement ; dès qu'un "
               "réglage bouge (souris, automation, MIDI), la valeur s'affiche en direct puis s'efface ; un clic fait revenir la barre de presets."])
 f += [KeepTogether([img(bar_img, 90 * mm), P("La pastille : barre de presets, puis ligne d'état pendant un réglage.", "small")]),
       KeepTogether([img(glow_img, W * 0.5), P("Glow 25 %, 50 % et 100 %.", "small")])]
 
 pre = [["PC", "Preset", "Catégorie", "Caractère"]] + [[str(i), "<b>" + n + "</b>", c, d] for i, (n, c, d) in enumerate(PRESETS)]
 f += [PageBreak(), P("9. Presets", "h1"),
-      P("Les 18 presets usine sont des programmes VST3 : menu des presets du DAW, flèches et nom de la barre de presets, clic droit &gt; Factory presets "
-        "(rangés par catégorie). <b>SAVE</b> (ou clic droit &gt; Save user preset) enregistre jusqu'à 9 presets personnels (%APPDATA%\\Nine Hands DSP\\Patina\\ "
-        "sous Windows, ~/Library/Nine Hands DSP/Patina/ sous macOS)."),
-      table(pre, [9 * mm, 34 * mm, 26 * mm, W - 69 * mm]),
+      P("Les 20 presets usine sont des programmes VST3 : menu des presets du DAW, nom de la barre de presets (clic = menu rangé par catégorie), "
+        "clic droit &gt; Factory Presets. Les <b>flèches</b> parcourent les presets usine puis vos presets."),
+      table(pre, [9 * mm, 35 * mm, 31 * mm, W - 75 * mm]),
+      P("Vos presets", "h2"),
+      *bullets(["<b>SAVE</b> enregistre vos réglages sous le nom de votre choix : les <b>presets utilisateur</b> sont en nombre illimité, rangés par nom, "
+                "communs à toutes les instances (%APPDATA%\\Nine Hands DSP\\Patina\\ sous Windows, ~/Library/Nine Hands DSP/Patina/ sous macOS).",
+                "Sur un preset utilisateur, SAVE propose <b>Save</b> (le remplacer) ou <b>Save As New Preset</b> ; <b>Delete</b> le supprime (avec confirmation).",
+                "<b>Set As Startup Preset</b> : les réglages actuels deviennent ceux de chaque nouvelle instance de Patina ; <b>Reset Startup Preset</b> "
+                "revient à Patina Classic."]),
       Spacer(1, 3 * mm), KeepTogether([img(vhs_img, W * 0.8), P("Le preset VHS Memories.", "small")])]
 
 f += [P("10. Conseils d'utilisation", "h1")]
@@ -311,7 +327,7 @@ f += bullets(["<b>Commencez par un preset</b> proche de ce que vous cherchez, pu
 
 tech = [["Format", "VST3 - Windows 64 bits, macOS universel (Apple Silicon + Intel) - NINE HANDS | DSP"],
         ["Canaux", "mono vers stéréo, stéréo vers stéréo"],
-        ["NOISE", "14 bruits générés et calibrés, inclinaison, suivi du niveau, effacement sur les crêtes, routage pré / post"],
+        ["NOISE", "16 bruits générés et calibrés, inclinaison, suivi du niveau, effacement sur les crêtes, routage pré / post"],
         ["WOBBLE", "ligne à retard interpolée (Hermite), retard central de 14 ms, chemin direct aligné"],
         ["DISTORT", "6 courbes, suréchantillonnage 4x (filtres demi-bande de 47 points), bande FOCUS, compensation de volume et plafond des crêtes"],
         ["DIGITAL", "échantillonneur-bloqueur, quantification à résolution continue, filtre SMOOTH qui suit la fréquence réduite"],
@@ -320,7 +336,8 @@ tech = [["Format", "VST3 - Windows 64 bits, macOS universel (Apple Silicon + Int
         ["EQ", "coupe-bas et coupe-haut 12 / 24 dB par octave, TILT ou MID ±9 dB, largeur stéréo M/S"],
         ["Latence", "environ 15 ms (707 échantillons à 48 kHz), annoncée à l'hôte"],
         ["Fréquences", "44,1 - 192 kHz"],
-        ["Presets", "18 usine (programmes VST3) + 9 utilisateur"],
+        ["Presets", "20 usine (programmes VST3) + utilisateur en nombre illimité, preset de démarrage, Undo / Redo (200 pas)"],
+        ["Bypass", "paramètre de contournement reconnu par l'hôte, fondu de 20 ms, latence conservée"],
         ["MIDI", "MIDI Learn sur les 58 réglages, aucun CC assigné par défaut, boutons à accrochage ou momentanés, Program Change"],
         ["Fenêtre", "60 % (960 x 650) / 75 % / 100 %, jamais moins de 60 %, jusqu'à 150 % par le coin ; Glow 25 - 100 %"],
         ["Stabilité", "réglages lissés, interrupteurs en fondu, garde-fou de sortie ; anti-gel v2 (le thread audio n'appelle jamais l'hôte)"]]

@@ -1,5 +1,18 @@
 # Patina - historique des modifications
 
+## 1.1.0 (25 déc. 2026)
+- NOISE : 16 bruits au lieu de 14, avec ELECTRIC (buzz de redressement, grésillements de faux contact) et LUNAR LINK (liaison radio lointaine qui respire, bips d'alternat). Deux presets usine qui les utilisent : Lunar Transmission et Faulty Wiring.
+- Bypass propre : paramètre Bypass reconnu par REAPER (bouton de contournement de la piste), fondu de 20 ms sans clic et signal contourné retardé de la latence du plugin, donc toujours aligné avec les autres pistes.
+- Presets utilisateur en nombre illimité, rangés par nom (les anciens User 1-9 sont repris) : Save (enregistre le preset en cours), Save As New Preset, Delete.
+- Preset de démarrage : Set As Startup Preset choisit les réglages d'ouverture des nouvelles instances, Reset Startup Preset revient à Patina Classic.
+- Le nom du preset reste affiché quand un réglage bouge, suivi de « * » (au lieu de « Edited »). À la réouverture d'un projet, le nom et l'état modifié sont retrouvés (avant : « Edited » s'affichait à tort).
+- Undo / Redo (menu des presets et clic droit) : jusqu'à 200 pas, pour les réglages faits à la souris et les changements de preset ; l'automation du DAW et le MIDI n'entrent pas dans l'historique.
+- Clic droit sur un réglage : Set Value (saisie au clavier, Hz / kHz, dB, ms, %) et Reset To Default.
+- Pédale d'expression : la course réellement envoyée par la pédale est apprise (0 et 100 % exacts même si elle n'envoie que 2-116), petites zones mortes aux butées ; enregistrée avec le projet.
+- Potards sans flou de mouvement.
+- Noms des réglages avec une majuscule à chaque mot (ex. « Noise Routing Post », « Wow / Flutter »), menus aussi.
+- Interface plus légère : seule la zone du réglage qui bouge est redessinée (avant : toute la fenêtre à chaque mouvement ou survol), utile avec plusieurs fenêtres ouvertes et l'automation.
+
 ## 1.0.3 (25 déc. 2026)
 - Fréquences affichées en hertz entiers entre 10 Hz et 1 kHz (« 235 Hz » au lieu de « 234.9216 Hz »).
 

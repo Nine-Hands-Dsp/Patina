@@ -52,6 +52,7 @@ public:
     void setGlowPercent (int pc);
     void flash (const juce::String& text, double seconds = 2.5);
     juce::PopupMenu buildContextMenu (int learnIdx = -1);
+    void addPresetItemsForTest (juce::PopupMenu& m) { addPresetItems (m); }
 
 private:
     void timerCallback() override;
@@ -68,6 +69,9 @@ private:
                    eqLed, cutLo, cutHi, cutBand, magnitude, led, pillPrev, pillName, pillNext, pillSave, menu };
     struct Hit { T t = T::none; int i = -1; bool operator== (const Hit& o) const { return t == o.t && i == o.i; } };
     Hit hitAt (juce::Point<float> u) const;
+    juce::Rectangle<float> areaFor (int specIndex) const;
+    juce::Rectangle<float> hoverArea (const Hit& h) const;
+    bool keyPressed (const juce::KeyPress&) override;
     int paramIndexFor (const Hit& h) const;          // reglage vise (pour le MIDI Learn / la ligne d'etat)
     juce::String paramIdFor (const Hit& h) const;
 
@@ -83,7 +87,13 @@ private:
     void stepPreset (int delta);
     void showPresetMenu (juce::Point<float> where);
     void showContextMenu (int learnIdx = -1);
-    void askUserPresetName (int slot);
+    void askUserPresetName (const juce::String& suggestion);
+    void askValue (int specIndex);
+    void addPresetItems (juce::PopupMenu& m);
+    bool handlePresetResult (int r);
+    void doUndo (bool redo);
+    struct PresetRef { bool user; int index; juce::String name; };
+    std::vector<PresetRef> allPresets();
 
     // ---- dessin
     void drawArcs (juce::Graphics&);
@@ -124,7 +134,7 @@ private:
     float dStatus = -1.0f;
     std::vector<float> dVals;
 
-    std::unique_ptr<juce::AlertWindow> nameDialog;
+    std::unique_ptr<juce::AlertWindow> nameDialog, valueDialog;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PatinaEditor)
 };
