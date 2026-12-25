@@ -102,13 +102,13 @@ PatinaEditor::PatinaEditor (PatinaProcessor& p)
 
     // taille : 960 x 650 par defaut (« 60 % ») = taille minimale, proportions bloquees, jusqu'a 150 %
     const double aspect = (double) baseW / (double) baseH;
-    const int h0 = sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes));
     setResizable (true, true);
     setResizeLimits (roundToInt (pui::heightDefault * aspect), pui::heightDefault, roundToInt (pui::heightMax * aspect), pui::heightMax);
     getConstrainer()->setFixedAspectRatio (aspect);
     hostLock.setLimits (roundToInt (pui::heightDefault * aspect), pui::heightDefault, roundToInt (pui::heightMax * aspect), pui::heightMax);
     setOpaque (true);
-    setSize (roundToInt (h0 * aspect), h0);
+    // taille de la fenetre : celle choisie pour elle (enregistree avec le projet), sinon la taille par defaut
+    sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeHeight (0) }, { 75, sizeHeight (1) }, { 100, sizeHeight (2) } }, pui::heightMax, [this] (int h) { setWindowHeight (h); });
     rebuildCaches();
 
     const int n = PatinaProcessor::numSpecs();
@@ -310,7 +310,7 @@ void PatinaEditor::timerCallback()
     const double now = Time::getMillisecondCounterHiRes();
     if (getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) { lastRendererCheckMs = now; useSoftwareRenderer(); }
     hostLock.track (*this);
-    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { setWindowHeight (h); });
+    sizeKeeper.tick();
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches();
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
     {
@@ -1246,9 +1246,7 @@ PopupMenu PatinaEditor::buildContextMenu (int learnIdx)
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
-    const char* names[numSizes] = { "60 %", "75 %", "100 %" };
-    const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Plugin Size", sizeKeeper.menu());
     menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
@@ -1262,9 +1260,7 @@ void PatinaEditor::showContextMenu (int learnIdx)
             if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
-            int inst = pr.uiSizeIdx.load();
-            const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
-            if (sz >= 0) { pr.uiSizeIdx = inst; ed.setWindowHeight (sizeHeight (sz)); return; }
+            if (ed.sizeKeeper.handle (r)) return;
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.setGlowPercent (pc); ed.flash ("Glow  " + String (pc) + " %"); return; }
             const int n = PatinaProcessor::numSpecs();
             if (ed.handlePresetResult (r)) return;

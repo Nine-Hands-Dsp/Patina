@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PatinaEngine.h"
 #include "NineHandsPresets.h"
+#include "NineHandsSize.h"
 
 namespace pui
 {
@@ -86,7 +87,7 @@ public:
     std::atomic<int> ccLo[maxControls], ccHi[maxControls];   // course reellement envoyee par la pedale (apprise)
     std::atomic<int> learnTarget { -1 }, lastLearned { -1 };
     void resetMidiMap();
-    std::atomic<int> uiSizeIdx { -1 };
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
 
     float rawValue (const char* id) const { return apvts.getRawParameterValue (id)->load (std::memory_order_relaxed); }
     void setParam (const juce::String& id, float plain);
