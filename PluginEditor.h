@@ -52,7 +52,6 @@ public:
     void setGlowPercent (int pc);
     void flash (const juce::String& text, double seconds = 2.5);
     juce::PopupMenu buildContextMenu (int learnIdx = -1);
-    void addPresetItemsForTest (juce::PopupMenu& m) { addPresetItems (m); }
 
 private:
     void timerCallback() override;
@@ -87,13 +86,10 @@ private:
     void stepPreset (int delta);
     void showPresetMenu (juce::Point<float> where);
     void showContextMenu (int learnIdx = -1);
-    void askUserPresetName (const juce::String& suggestion);
     void askValue (int specIndex);
-    void addPresetItems (juce::PopupMenu& m);
+    void addPresetExtras (juce::PopupMenu& m);
     bool handlePresetResult (int r);
     void doUndo (bool redo);
-    struct PresetRef { bool user; int index; juce::String name; };
-    std::vector<PresetRef> allPresets();
 
     // ---- dessin
     void drawArcs (juce::Graphics&);
@@ -106,6 +102,8 @@ private:
     PatinaProcessor& proc;
     NineHandsMenu::MenuLnf menuLnf;
     NineHandsWindow::HostLock hostLock;
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { flash (s); lastPresetCounter = proc.presetCounter.load(); } };
     juce::Typeface::Ptr mediumFace, boldFace, regularFace;
 
     juce::Image background, bgScaled;
@@ -134,7 +132,6 @@ private:
     float dStatus = -1.0f;
     std::vector<float> dVals;
 
-    std::unique_ptr<juce::AlertWindow> nameDialog, valueDialog;
-
+    std::unique_ptr<juce::AlertWindow> valueDialog;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PatinaEditor)
 };

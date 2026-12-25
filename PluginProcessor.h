@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PatinaEngine.h"
+#include "NineHandsPresets.h"
 
 namespace pui
 {
@@ -55,24 +56,22 @@ public:
     static int specIndex (const juce::String& id);
     static juce::String valueText (int i, float plain);
 
-    // ----- presets (usine + utilisateur en nombre illimite, preset de demarrage)
+    // ----- presets (usine, dossier choisi, preset de demarrage)
     static const std::vector<FactoryPreset>& factoryPresets();
-    juce::String presetName;                       // nom du dernier preset charge
-    std::atomic<bool> presetDirty { false };       // reglages modifies depuis (affiche « * »)
+    std::atomic<int> currentPreset { 0 };    // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
     std::atomic<int> presetCounter { 0 };          // +1 a chaque chargement (preset, etat, annuler) : pas de ligne d'etat
-    void applyValues (const juce::String& values, const juce::String& name, bool resetOthers = true);
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+                                        [this] { currentPreset = NineHandsPresets::userIndex; ++presetCounter; }, [] (NineHandsPresets::Library& l) { importOld (l); } };
+    void applyValues (const juce::String& values, bool resetOthers = true);
+    void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
+    void readPreset (const juce::XmlElement&);
+    static void importOld (NineHandsPresets::Library&);        // presets utilisateur des versions precedentes (par nom ou User 1-9)
     juce::String currentValuesString() const;
-    struct UserPreset { juce::String name, values; };
-    static juce::File userPresetFile();
     static juce::File startupPresetFile();
-    const std::vector<UserPreset>& userPresets (bool reload = false);
-    bool loadUserPreset (const juce::String& name);
-    void saveUserPreset (const juce::String& name);
-    void deleteUserPreset (const juce::String& name);
-    bool isUserPreset (const juce::String& name) const;
     void setStartupPreset();                       // reglages actuels = ouverture des nouvelles instances
     void clearStartupPreset();
     bool hasStartupPreset() const { return startupPresetFile().existsAsFile(); }
+    void notePreset (const juce::String& name);    // nom affiche : preset d'usine, ou preset du dossier
 
     // ----- annuler / retablir (reglages faits a la souris, au clavier, presets ; pas l'automation de l'hote)
     bool canUndo() const { return ! undoStack.empty(); }
@@ -104,7 +103,6 @@ private:
     std::vector<juce::String> undoStack, redoStack;
     bool suppressUndo = false;
     int lastUndoIndex = -1; double lastUndoMs = 0.0;
-    std::vector<UserPreset> userCache; bool userCacheValid = false;
     std::atomic<float>* pv[maxControls] {};
     std::atomic<float>* pMidiChan = nullptr, *pMomentary = nullptr, *pBypass = nullptr;
 

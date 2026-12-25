@@ -67,27 +67,21 @@ int main (int argc, char** argv)
         std::printf ("== menu d'une commande ==\n");
         dump (pe->buildContextMenu (2), 0);
     }
-    // ---- controles : annuler / retablir, presets utilisateur, marque de modification, etat
+    // ---- controles : annuler / retablir, marque de modification, etat
     {
         proc.setCurrentProgram (1); pump (3);
         const float before = proc.rawValue ("distort");
         set ("distort", 0.9f); pump (3);
-        std::printf ("preset : %s / modifie %d\n", proc.presetName.toRawUTF8(), (int) proc.presetDirty.load());
+        std::printf ("preset : %s\n", proc.presets.line (proc.currentPreset.load()).toRawUTF8());
         proc.undo(); pump (2);
         std::printf ("annuler : distort %.3f -> %.3f (attendu %.3f) %s\n", 0.9f, proc.rawValue ("distort"), before, std::abs (proc.rawValue ("distort") - before) < 1e-4 ? "ok" : "ECHEC");
         proc.redo(); pump (2);
         std::printf ("retablir : distort %.3f %s\n", proc.rawValue ("distort"), std::abs (proc.rawValue ("distort") - 0.9f) < 1e-4 ? "ok" : "ECHEC");
-        proc.saveUserPreset ("Test A"); proc.saveUserPreset ("Alpha"); proc.saveUserPreset ("test a");
-        std::printf ("presets utilisateur :"); for (auto& u : proc.userPresets (true)) std::printf (" [%s]", u.name.toRawUTF8()); std::printf ("\n");
-        proc.deleteUserPreset ("Alpha");
-        std::printf ("apres suppression :"); for (auto& u : proc.userPresets (true)) std::printf (" [%s]", u.name.toRawUTF8()); std::printf ("\n");
         MemoryBlock mb; proc.getStateInformation (mb);
         PatinaProcessor p2; p2.setStateInformation (mb.getData(), (int) mb.getSize());
-        std::printf ("etat recharge : preset %s modifie %d distort %.3f\n", p2.presetName.toRawUTF8(), (int) p2.presetDirty.load(), p2.rawValue ("distort"));
+        std::printf ("etat recharge : preset %s, distort %.3f\n", p2.presets.line (p2.currentPreset.load()).toRawUTF8(), p2.rawValue ("distort"));
         std::printf ("bypass : %s\n", proc.getBypassParameter() != nullptr ? proc.getBypassParameter()->getName (40).toRawUTF8() : "absent");
         set ("noise", 0.5f); pump (3); pe->settleForCapture(); pump (2); save ("pt_dirty", 2.0f);
-        std::printf ("== menu presets ==\n");
-        PopupMenu pm; pe->addPresetItemsForTest (pm); dump (pm, 0);
     }
     ed.reset();
     return 0;

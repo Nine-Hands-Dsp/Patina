@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "NineHandsFolder.h"
 #include "PluginEditor.h"
 
 using namespace juce;
@@ -161,7 +160,7 @@ const std::vector<FactoryPreset>& PatinaProcessor::factoryPresets()
     return p;
 }
 
-void PatinaProcessor::applyValues (const String& values, const String& name, bool resetOthers)
+void PatinaProcessor::applyValues (const String& values, bool resetOthers)
 {
     if (! suppressUndo) pushUndo();
     const ScopedValueSetter<bool> noUndo (suppressUndo, true);
@@ -174,9 +173,6 @@ void PatinaProcessor::applyValues (const String& values, const String& name, boo
             { v = t.fromFirstOccurrenceOf ("=", false, false).getFloatValue(); found = true; }
         if (found || resetOthers) setParam (kSpecs[i].id, v);
     }
-    presetName = name;
-    presetDirty = false;
-    presetCounter.fetch_add (1);
 }
 
 String PatinaProcessor::currentValuesString() const
@@ -205,13 +201,14 @@ PatinaProcessor::PatinaProcessor()
     pMomentary = apvts.getRawParameterValue ("ccmomentary");
     pBypass = apvts.getRawParameterValue ("bypass");
     bypassParam = dynamic_cast<AudioParameterBool*> (apvts.getParameter ("bypass"));
-    presetName = factoryPresets()[0].name;
+    presets.noteFactory (0);
     resetMidiMap();
     // preset de demarrage choisi par l'utilisateur (clic droit > Presets > Set as startup preset)
     if (auto x = parseXML (startupPresetFile()))
     {
         const ScopedValueSetter<bool> noUndo (suppressUndo, true);
-        applyValues (x->getStringAttribute ("values"), x->getStringAttribute ("name", "Startup"));
+        applyValues (x->getStringAttribute ("values"));
+        notePreset (x->getStringAttribute ("name", "Startup"));
     }
     undoStack.clear(); redoStack.clear();
     addListener (this);
@@ -345,7 +342,7 @@ void PatinaProcessor::timerCallback()
                 p->setValueNotifyingHost (jlimit (0.0f, 1.0f, pendingValue[j].load()));
                 p->endChangeGesture();
             }
-            presetDirty = true;
+            currentPreset = NineHandsPresets::editedIndex;
         }
     const int pg = pendingProgram.exchange (-1);
     if (pg >= 0 && pg < getNumPrograms()) setCurrentProgram (pg);
@@ -364,92 +361,58 @@ void PatinaProcessor::setCurrentProgram (int i)
 {
     if (! isPositiveAndBelow (i, (int) factoryPresets().size())) return;
     currentProgram = i;
-    applyValues (factoryPresets()[(size_t) i].values, factoryPresets()[(size_t) i].name);
+    applyValues (factoryPresets()[(size_t) i].values);
+    currentPreset = i;
+    presets.noteFactory (i);
+    presetCounter.fetch_add (1);
 }
 
 //==============================================================================
-File PatinaProcessor::userPresetFile()
+
+
+void PatinaProcessor::readPreset (const juce::XmlElement& x)
 {
-    return File::getSpecialLocation (File::userApplicationDataDirectory)
-             .getChildFile (nhd::folderName()).getChildFile ("Patina").getChildFile ("user_presets.xml");
+    applyValues (x.getStringAttribute ("values"));
 }
 
-File PatinaProcessor::startupPresetFile() { return userPresetFile().getSiblingFile ("startup_preset.xml"); }
-
-static std::unique_ptr<XmlElement> readUserPresets()
+void PatinaProcessor::writePreset (juce::XmlElement& x) const
 {
-    auto f = PatinaProcessor::userPresetFile();
-    if (f.existsAsFile())
-        if (auto x = parseXML (f)) if (x->hasTagName ("PatinaUserPresets")) return x;
-    return std::make_unique<XmlElement> ("PatinaUserPresets");
+    x.setAttribute ("values", currentValuesString());
 }
 
-static void writeUserPresets (const XmlElement& x)
+// presets utilisateur des versions precedentes : un seul fichier, par nom ou « User 1-9 »
+void PatinaProcessor::importOld (NineHandsPresets::Library& l)
 {
-    auto f = PatinaProcessor::userPresetFile();
-    f.getParentDirectory().createDirectory();
-    x.writeTo (f);
-}
-
-// presets utilisateur (fichier partage par toutes les instances), tries par nom ; les anciens « slots » 1-9 sont repris tels quels
-const std::vector<PatinaProcessor::UserPreset>& PatinaProcessor::userPresets (bool reload)
-{
-    if (reload || ! userCacheValid)
-    {
-        userCache.clear();
-        auto x = readUserPresets();
+    const auto f = l.appData().getChildFile ("Patina").getChildFile ("user_presets.xml");
+    if (auto x = f.existsAsFile() ? parseXML (f) : nullptr)
         for (auto* e : x->getChildIterator())
         {
-            auto n = e->getStringAttribute ("name").trim();
-            if (n.isEmpty()) n = "User " + String (e->getIntAttribute ("slot", userCache.size() + 1));
-            userCache.push_back ({ n, e->getStringAttribute ("values") });
+            const auto n = e->getStringAttribute ("name").trim();
+            if (n.isNotEmpty() || e->hasAttribute ("slot")) l.importPreset (n.isNotEmpty() ? n : "User " + e->getStringAttribute ("slot"), *e);
         }
-        std::sort (userCache.begin(), userCache.end(), [] (const UserPreset& a, const UserPreset& b) { return a.name.compareNatural (b.name) < 0; });
-        userCacheValid = true;
-    }
-    return userCache;
 }
 
-bool PatinaProcessor::isUserPreset (const String& name) const
+// preset de demarrage : reglages d'ouverture des nouvelles instances
+File PatinaProcessor::startupPresetFile()
 {
-    for (auto& u : userCache) if (u.name.equalsIgnoreCase (name)) return true;
-    return false;
+    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile (nhd::folderName()).getChildFile ("Patina").getChildFile ("startup_preset.xml");
 }
 
-bool PatinaProcessor::loadUserPreset (const String& name)
+void PatinaProcessor::notePreset (const String& name)
 {
-    for (auto& u : userPresets (true))
-        if (u.name == name) { applyValues (u.values, u.name); return true; }
-    return false;
-}
-
-void PatinaProcessor::saveUserPreset (const String& name)
-{
-    auto x = readUserPresets();
-    for (int i = x->getNumChildElements(); --i >= 0;)
-        if (x->getChildElement (i)->getStringAttribute ("name").trim().equalsIgnoreCase (name)) x->removeChildElement (x->getChildElement (i), true);
-    auto* e = x->createNewChildElement ("Preset");
-    e->setAttribute ("name", name);
-    e->setAttribute ("values", currentValuesString());
-    writeUserPresets (*x);
-    userPresets (true);
-    presetName = name;
-    presetDirty = false;
-}
-
-void PatinaProcessor::deleteUserPreset (const String& name)
-{
-    auto x = readUserPresets();
-    for (int i = x->getNumChildElements(); --i >= 0;)
-        if (x->getChildElement (i)->getStringAttribute ("name").trim() == name) x->removeChildElement (x->getChildElement (i), true);
-    writeUserPresets (*x);
-    userPresets (true);
+    const auto& fp = factoryPresets();
+    for (int i = 0; i < (int) fp.size(); ++i)
+        if (name == String::fromUTF8 (fp[(size_t) i].name)) { currentPreset = i; presets.noteFactory (i); return; }
+    presets.noteUser (name.isNotEmpty() ? name : String ("Startup"));
+    currentPreset = NineHandsPresets::userIndex;
 }
 
 void PatinaProcessor::setStartupPreset()
 {
+    const auto& fp = factoryPresets();
+    const int c = presets.lastLoaded();
     XmlElement x ("PatinaStartup");
-    x.setAttribute ("name", presetName.isNotEmpty() ? presetName : String ("Startup"));
+    x.setAttribute ("name", c >= NineHandsPresets::userIndex ? presets.user() : isPositiveAndBelow (c, (int) fp.size()) ? String::fromUTF8 (fp[(size_t) c].name) : String ("Startup"));
     x.setAttribute ("values", currentValuesString());
     startupPresetFile().getParentDirectory().createDirectory();
     x.writeTo (startupPresetFile());
@@ -487,9 +450,9 @@ bool PatinaProcessor::undo()
     redoStack.push_back (cur);
     const auto v = undoStack.back(); undoStack.pop_back();
     const ScopedValueSetter<bool> noUndo (suppressUndo, true);
-    const auto keep = presetName;
-    applyValues (v, keep);
-    presetDirty = true;
+    applyValues (v);
+    currentPreset = NineHandsPresets::editedIndex;      // le nom du preset reste, suivi de « * »
+    presetCounter.fetch_add (1);
     return true;
 }
 
@@ -500,9 +463,9 @@ bool PatinaProcessor::redo()
     undoStack.push_back (cur);
     const auto v = redoStack.back(); redoStack.pop_back();
     const ScopedValueSetter<bool> noUndo (suppressUndo, true);
-    const auto keep = presetName;
-    applyValues (v, keep);
-    presetDirty = true;
+    applyValues (v);
+    currentPreset = NineHandsPresets::editedIndex;      // le nom du preset reste, suivi de « * »
+    presetCounter.fetch_add (1);
     return true;
 }
 
@@ -516,9 +479,8 @@ void PatinaProcessor::getStateInformation (MemoryBlock& dest)
         xml->setAttribute ("cc_" + String (kSpecs[i].id), ccMap[i].load());
         if (ccMap[i].load() >= 0) xml->setAttribute ("ccr_" + String (kSpecs[i].id), String (ccLo[i].load()) + " " + String (ccHi[i].load()));
     }
-    xml->setAttribute ("uiSize", uiSizeIdx.load());
-    xml->setAttribute ("presetName", presetName);
-    xml->setAttribute ("presetDirty", presetDirty.load());
+    xml->setAttribute ("currentPreset", currentPreset.load());
+    presets.store (*xml);
     xml->setAttribute ("program", currentProgram);
     copyXmlToBinary (*xml, dest);
 }
@@ -534,12 +496,10 @@ void PatinaProcessor::setStateInformation (const void* data, int size)
                 StringArray r; r.addTokens (xml->getStringAttribute ("ccr_" + String (kSpecs[i].id), "0 127"), " ", "");
                 ccLo[i].store (jlimit (0, 127, r[0].getIntValue())); ccHi[i].store (jlimit (0, 127, r.size() > 1 ? r[1].getIntValue() : 127));
             }
-            uiSizeIdx = jlimit (-1, 2, xml->getIntAttribute ("uiSize", -1));
-            uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-            presetName = xml->getStringAttribute ("presetName");
+            const bool edited = ! xml->hasAttribute ("basePreset") && xml->getBoolAttribute ("presetDirty", false);      // projet de la 1.1.0
+            currentPreset = presets.restoreNamed (*xml, xml->getStringAttribute ("presetName"), (int) factoryPresets().size(), [] (int i) { return String::fromUTF8 (factoryPresets()[(size_t) i].name); });
+            if (edited) currentPreset = NineHandsPresets::editedIndex;
             currentProgram = xml->getIntAttribute ("program", 0);
-            presetDirty = xml->getBoolAttribute ("presetDirty", presetName.isEmpty());
-            if (presetName.isEmpty()) presetName = "Untitled";
             apvts.replaceState (ValueTree::fromXml (*xml));
             presetCounter.fetch_add (1);       // reouverture du projet : pas de ligne d'etat ni de « * »
             undoStack.clear(); redoStack.clear();
