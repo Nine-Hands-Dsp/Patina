@@ -1,5 +1,8 @@
 # Patina - historique des modifications
 
+## 1.0.3 (25 déc. 2026)
+- Fréquences affichées en hertz entiers entre 10 Hz et 1 kHz (« 235 Hz » au lieu de « 234.9216 Hz »).
+
 ## 1.0.2 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

@@ -84,7 +84,7 @@ String PatinaProcessor::valueText (int i, float v)
     switch (s.unit)
     {
         case uDb:      return (v >= 0 ? "+" : "") + String (v, 1) + " dB";
-        case uHz:      return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : String (v, v < 10.0f ? 1 : 0) + " Hz";
+        case uHz:      return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : (v < 10.0f ? String (v, 1) : String (roundToInt (v))) + " Hz";
         case uMs:      return String (roundToInt (v)) + " ms";
         case uBipolar: { const int p = roundToInt (v * 100.0f); return p == 0 ? String ("0") : (p > 0 ? "+" : "") + String (p); }
         case uWidth:   return String (roundToInt (v * 100.0f)) + " %";
