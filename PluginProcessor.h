@@ -87,7 +87,7 @@ public:
     std::atomic<int> ccLo[maxControls], ccHi[maxControls];   // course reellement envoyee par la pedale (apprise)
     std::atomic<int> learnTarget { -1 }, lastLearned { -1 };
     void resetMidiMap();
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     float rawValue (const char* id) const { return apvts.getRawParameterValue (id)->load (std::memory_order_relaxed); }
     void setParam (const juce::String& id, float plain);

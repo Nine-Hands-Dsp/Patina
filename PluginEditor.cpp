@@ -107,7 +107,7 @@ PatinaEditor::PatinaEditor (PatinaProcessor& p)
     getConstrainer()->setFixedAspectRatio (aspect);
     hostLock.setLimits (roundToInt (pui::heightDefault * aspect), pui::heightDefault, roundToInt (pui::heightMax * aspect), pui::heightMax);
     setOpaque (true);
-    // taille de la fenetre : celle choisie pour elle (enregistree avec le projet), sinon la taille par defaut
+    // taille de la fenetre : celle choisie pour elle (le temps de la session), sinon la taille par defaut
     sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeHeight (0) }, { 75, sizeHeight (1) }, { 100, sizeHeight (2) } }, pui::heightMax, [this] (int h) { setWindowHeight (h); });
     rebuildCaches();
 

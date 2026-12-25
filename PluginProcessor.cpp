@@ -482,7 +482,6 @@ void PatinaProcessor::getStateInformation (MemoryBlock& dest)
     xml->setAttribute ("currentPreset", currentPreset.load());
     presets.store (*xml);
     xml->setAttribute ("program", currentProgram);
-    ownSize.save (*xml);
     copyXmlToBinary (*xml, dest);
 }
 
@@ -491,7 +490,6 @@ void PatinaProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
-            ownSize.load (*xml);
             for (int i = 0; i < numSpecs(); ++i)
             {
                 ccMap[i].store (jlimit (-1, 127, xml->getIntAttribute ("cc_" + String (kSpecs[i].id), -1)));
